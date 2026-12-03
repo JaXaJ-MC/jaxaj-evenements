@@ -1,0 +1,38 @@
+name: Vérification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:   # relancer à la main depuis l'onglet Actions
+
+permissions:
+  contents: read
+
+# Le déploiement sur la Dédibox sera ajouté quand le serveur saura déployer « evenements »
+# (jaxaj-deployer, base, droits sur l'annuaire : voir infra-dedibox).
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env: { PGHOST: 127.0.0.1, PGPORT: 5432, PGUSER: postgres, PGPASSWORD: postgres, MEMBRES: ../../jaxaj-membres }
+    defaults:
+      run: { working-directory: evenements/api }
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: evenements }
+      - uses: actions/checkout@v7   # l'annuaire (organisations, fiches, groupes) vient de jaxaj-membres
+        with: { repository: JaXaJ-MC/jaxaj-membres, path: jaxaj-membres }
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.4', extensions: 'pdo_pgsql, intl', tools: composer, coverage: none }
+      - run: composer install --no-interaction --no-progress
+      - run: echo 'DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5432/evenements?serverVersion=17&charset=utf8"' > .env.test.local
+      - run: bin/preparer-tests
+      - run: php bin/phpunit
+      - name: Les migrations s'appliquent sur une base neuve
+        run: for f in ../sql/migrations/*.sql; do [ -e "$f" ] && psql -X -q -v ON_ERROR_STOP=1 -d evenements_test -f "$f"; done; true

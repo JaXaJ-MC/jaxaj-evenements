@@ -1,0 +1,281 @@
+<?php
+
+namespace App\Tests;
+
+use Doctrine\DBAL\Connection;
+use Lexik\Bundle\JWTAuthenticationBundle\Encoder\JWTEncoderInterface;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+
+/**
+ * L'API des événements avec les jetons de l'appli comptes : séries et exceptions, calendriers
+ * (arbre « dépend de », groupes, sous-types), partie publique, droits. Chaque test est annulé à la fin.
+ */
+class ApiEvenementsTest extends WebTestCase
+{
+    private KernelBrowser $client;
+
+    protected function setUp(): void
+    {
+        $this->client = static::createClient();
+    }
+
+    private function jeton(array $droits): array
+    {
+        $jwt = static::getContainer()->get(JWTEncoderInterface::class)->encode([
+            'username' => 'test@example.org', 'compte' => '0190f1d2-0000-7000-8000-000000000001',
+            'personne' => '0190f1d2-0000-7000-8000-000000000002', 'droits' => $droits,
+        ]);
+
+        return ['HTTP_AUTHORIZATION' => 'Bearer '.$jwt, 'HTTP_ACCEPT' => 'application/json'];
+    }
+
+    private function admin(): array
+    {
+        return $this->jeton(['evenements:admin']);
+    }
+
+    private function base(): Connection
+    {
+        return static::getContainer()->get(Connection::class);
+    }
+
+    private function organisation(string $nom): string
+    {
+        return $this->base()->fetchOne('select id from annuaire.organisation where nom = :n', ['n' => $nom]);
+    }
+
+    /** Une fiche de club ou d'association, créée directement dans l'annuaire (l'API des membres n'est pas ici). */
+    private function structure(string $nom, string $sousType, ?string $dependDe = null): string
+    {
+        return $this->base()->fetchOne("insert into annuaire.personne (nom, type, sous_type, depend_de) values (:n, 'structure', :s, :d) returning id",
+            ['n' => $nom, 's' => $sousType, 'd' => $dependDe]);
+    }
+
+    private function envoyer(string $methode, string $chemin, ?array $corps = null, ?array $jeton = null): array
+    {
+        $type = 'PATCH' === $methode ? 'application/merge-patch+json' : 'application/json';
+        $this->client->request($methode, $chemin, server: ($jeton ?? $this->admin()) + ['CONTENT_TYPE' => $type], content: null === $corps ? null : json_encode($corps));
+
+        return json_decode($this->client->getResponse()->getContent(), true) ?? [];
+    }
+
+    private function lire(string $chemin, ?array $jeton = null): array
+    {
+        return $this->envoyer('GET', $chemin, null, $jeton);
+    }
+
+    private function public(string $chemin): array
+    {
+        $this->client->request('GET', $chemin, server: ['HTTP_ACCEPT' => 'application/json']);
+
+        return json_decode($this->client->getResponse()->getContent(), true) ?? [];
+    }
+
+    private function evenement(array $plus = []): array
+    {
+        $r = $this->envoyer('POST', '/api/evenements', $plus + ['titre' => 'Essai', 'debut' => '2027-03-13', 'organisateurs' => [$this->organisation('JaXaJ MC Béarn')]]);
+
+        return $r;
+    }
+
+    private function dates(array $occurrences): array
+    {
+        return array_map(fn ($o) => $o['debut'].($o['debut'] === $o['fin'] ? '' : '..'.$o['fin']).($o['statut'] === 'confirme' ? '' : ' ['.$o['statut'].']'), $occurrences);
+    }
+
+    public function testDroits(): void
+    {
+        $this->client->request('GET', '/api/evenements', server: ['HTTP_ACCEPT' => 'application/json']);
+        self::assertResponseStatusCodeSame(401);
+        $this->lire('/api/evenements', $this->jeton(['membres:admin', 'comptes:admin']));
+        self::assertResponseStatusCodeSame(403);
+        $this->lire('/api/evenements');
+        self::assertResponseIsSuccessful();
+        // La partie publique n'a pas besoin de jeton.
+        $this->public('/public/calendriers');
+        self::assertResponseIsSuccessful();
+    }
+
+    public function testEvenementUniqueEtValidation(): void
+    {
+        $bearn = $this->organisation('JaXaJ MC Béarn');
+        $e = $this->evenement(['titre' => 'Concert de printemps', 'debut' => '2027-04-10', 'fin' => '2027-04-11', 'categorie' => 'concert', 'lienInscription' => 'https://exemple.org/inscription']);
+        self::assertResponseStatusCodeSame(201);
+        self::assertSame(['2027-04-10', '2027-04-11', null, [['entite' => $bearn, 'nom' => 'JaXaJ MC Béarn', 'sousType' => 'club_moto', 'principal' => true]]],
+            [$e['debut'], $e['fin'], $e['regle'], $e['organisateurs']]);
+
+        // Une date seule : la fin est le même jour.
+        self::assertSame('2027-05-01', $this->evenement(['debut' => '2027-05-01'])['fin']);
+
+        // Refusés, avec la raison.
+        $refus = fn (array $plus) => $this->evenement($plus)['detail'] ?? '';
+        self::assertStringContainsString('titre', $refus(['titre' => ' ']));
+        self::assertStringContainsString('précède', $refus(['debut' => '2027-04-12', 'fin' => '2027-04-10']));
+        self::assertStringContainsString('AAAA-MM-JJ', $refus(['debut' => '10/04/2027']));
+        self::assertStringContainsString('organisateurs', $refus(['organisateurs' => []]));
+        self::assertStringContainsString('seul un club', $refus(['organisateurs' => [$this->base()->fetchOne("select annuaire.creer_personne('Quidam')")]]));
+        self::assertStringContainsString('catégorie', $refus(['categorie' => 'inconnue']));
+        self::assertStringContainsString('http', $refus(['lienInscription' => 'ftp://x']));
+        self::assertStringContainsString('regle', $refus(['debut' => null, 'regle' => 'n\'importe quoi']));
+        self::assertStringContainsString('pas de dates', $refus(['regle' => '2e vendredi']));
+        self::assertResponseStatusCodeSame(422);
+
+        // Réservé : seulement pour les événements de JaXaJ et de ses chapitres.
+        $this->evenement(['ouvertJusqua' => 'suiveur']);
+        self::assertResponseStatusCodeSame(201);
+        $club = $this->structure('MC des Gaves', 'club_moto');
+        $reserve = $this->evenement(['ouvertJusqua' => 'full_patch', 'organisateurs' => [$club]]);
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('réservés', $reserve['detail']);
+
+        // Modification partielle, puis suppression.
+        $modifie = $this->envoyer('PATCH', '/api/evenements/'.$e['id'], ['titre' => 'Concert de printemps 2027', 'statut' => 'a_confirmer']);
+        self::assertSame(['Concert de printemps 2027', 'a_confirmer', '2027-04-10'], [$modifie['titre'], $modifie['statut'], $modifie['debut']]);
+        $this->envoyer('DELETE', '/api/evenements/'.$e['id']);
+        self::assertResponseStatusCodeSame(204);
+        $this->lire('/api/evenements/'.$e['id']);
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    public function testSerieEtExceptions(): void
+    {
+        $lieu = $this->envoyer('POST', '/api/lieux', ['nom' => 'Bar des Gaves', 'commune' => 'Pau', 'departement' => '64']);
+        self::assertResponseStatusCodeSame(201);
+        $serie = $this->evenement(['titre' => 'Soirée mensuelle', 'debut' => null, 'regle' => '2e vendredi', 'lieu' => $lieu['id'], 'categorie' => 'soiree']);
+        self::assertResponseStatusCodeSame(201);
+        self::assertTrue($serie['mensuelle']);
+        $trimestre = fn () => $this->lire('/api/occurrences?du=2027-01-01&au=2027-03-31');
+
+        self::assertSame(['2027-01-08', '2027-02-12', '2027-03-12'], $this->dates($trimestre()));
+        self::assertSame('Bar des Gaves', $trimestre()[0]['lieu']['nom']);
+
+        // Annulée, déplacée, modifiée : seule cette occurrence change.
+        $this->envoyer('POST', '/api/evenements/'.$serie['id'].'/exceptions', ['jour' => '2027-01-08', 'type' => 'annulee']);
+        self::assertResponseStatusCodeSame(201);
+        $this->envoyer('POST', '/api/evenements/'.$serie['id'].'/exceptions', ['jour' => '2027-02-12', 'type' => 'deplacee', 'nouveauDebut' => '2027-02-19']);
+        $this->envoyer('POST', '/api/evenements/'.$serie['id'].'/exceptions', ['jour' => '2027-03-12', 'type' => 'modifiee', 'titre' => 'Soirée de mars (spéciale)', 'statut' => 'a_confirmer']);
+        $apres = $trimestre();
+        self::assertSame(['2027-01-08 [annule]', '2027-02-19', '2027-03-12 [a_confirmer]'], $this->dates($apres));
+        self::assertSame('Soirée de mars (spéciale)', $apres[2]['titre']);
+        self::assertSame('2027-02-12', $apres[1]['jourSerie']);
+
+        // Déplacée hors de la période : retrouvée à sa nouvelle date, plus à l'ancienne.
+        $this->envoyer('POST', '/api/evenements/'.$serie['id'].'/exceptions', ['jour' => '2027-04-09', 'type' => 'deplacee', 'nouveauDebut' => '2027-03-30']);
+        self::assertContains('2027-03-30', $this->dates($trimestre()));
+        self::assertNotContains('2027-04-09', $this->dates($this->lire('/api/occurrences?du=2027-04-01&au=2027-04-30')));
+
+        // Refusées : un jour qui n'est pas une occurrence, une exception en double, un type inconnu.
+        $this->envoyer('POST', '/api/evenements/'.$serie['id'].'/exceptions', ['jour' => '2027-01-09', 'type' => 'annulee']);
+        self::assertResponseStatusCodeSame(422);
+        $this->envoyer('POST', '/api/evenements/'.$serie['id'].'/exceptions', ['jour' => '2027-01-08', 'type' => 'annulee']);
+        self::assertResponseStatusCodeSame(409);
+        $this->envoyer('POST', '/api/evenements/'.$serie['id'].'/exceptions', ['jour' => '2027-05-14', 'type' => 'plouf']);
+        self::assertResponseStatusCodeSame(422);
+        $this->envoyer('POST', '/api/evenements/'.$serie['id'].'/exceptions', ['jour' => '2027-05-14', 'type' => 'deplacee']);
+        self::assertResponseStatusCodeSame(422);
+
+        // Retirer l'exception rétablit l'occurrence.
+        $x = $this->lire('/api/evenements/'.$serie['id'])['exceptions'][0];
+        $this->envoyer('DELETE', '/api/exceptions/'.$x['id']);
+        self::assertResponseStatusCodeSame(204);
+        self::assertContains('2027-01-08', $this->dates($trimestre()));
+
+        // Une série bornée, et un événement unique n'a pas d'exceptions.
+        $bornee = $this->evenement(['titre' => 'Hebdo d\'été', 'debut' => null, 'regle' => 'chaque mardi', 'valideDu' => '2027-06-01', 'valideAu' => '2027-06-30']);
+        // Les mardis de juin 2027 : 1, 8, 15, 22 et 29.
+        self::assertSame(['2027-06-01', '2027-06-08', '2027-06-15', '2027-06-22', '2027-06-29'],
+            array_column(array_filter($this->lire('/api/occurrences?du=2027-01-01&au=2027-12-31'), fn ($o) => 'Hebdo d\'été' === $o['titre']), 'debut'));
+        $unique = $this->evenement();
+        $this->envoyer('POST', '/api/evenements/'.$unique['id'].'/exceptions', ['jour' => '2027-03-13', 'type' => 'annulee']);
+        self::assertResponseStatusCodeSame(422);
+        // Période mal demandée.
+        $this->lire('/api/occurrences?du=2027-01-01&au=2029-01-01');
+        self::assertResponseStatusCodeSame(422);
+    }
+
+    public function testCalendriersEtPartiePublique(): void
+    {
+        $mere = $this->organisation('JaXaJ MC');
+        $bearn = $this->organisation('JaXaJ MC Béarn');
+        $euskadi = $this->organisation('JaXaJ MC Euskadi');
+        $productions = $this->organisation('JaXaJ Productions');
+        // L'arbre : un MC du Béarn, une association qui dépend de ce MC, un MC sans lien avec JaXaJ.
+        $mc = $this->structure('MC des Gaves', 'club_moto', $bearn);
+        $asso = $this->structure('Les Amis de la Route', 'association', $mc);
+        $autre = $this->structure('MC du Nord', 'club_moto');
+        $jokers = $this->base()->fetchOne("select id from annuaire.groupe where nom = 'Clubs Jokers'");
+        // Le MC des Gaves est membre de l'alliance depuis 2027 seulement.
+        $this->base()->executeStatement("insert into annuaire.appartenance (groupe_id, entite_id, periode) values (:g, :e, '[2027-06-01,)')", ['g' => $jokers, 'e' => $mc]);
+
+        $e = fn (string $titre, string $debut, string $organisateur, array $plus = []) => $this->evenement(['titre' => $titre, 'debut' => $debut, 'organisateurs' => [$organisateur]] + $plus)['id'];
+        $e('Béarn public', '2027-03-01', $bearn, ['categorie' => 'concert']);
+        $e('Euskadi public', '2027-03-02', $euskadi, ['categorie' => 'rassemblement']);
+        $e('Béarn réservé', '2027-03-03', $bearn, ['ouvertJusqua' => 'full_patch']);
+        $e('Productions', '2027-03-04', $productions);
+        $e('MC Gaves avant l\'alliance', '2027-03-05', $mc);
+        $e('MC Gaves dans l\'alliance', '2027-07-05', $mc);
+        $e('Association du MC', '2027-03-06', $asso);
+        $e('MC du Nord', '2027-03-07', $autre);
+        $e('Mère', '2027-03-08', $mere);
+
+        $calendrier = fn (string $slug, array $definition, array $plus = []) => $this->envoyer('POST', '/api/calendriers', ['slug' => $slug, 'titre' => ucfirst($slug), 'definition' => $definition] + $plus);
+        $titres = fn (string $slug, string $periode = 'du=2027-03-01&au=2027-03-31', string $suite = '') => array_column($this->public("/public/calendriers/$slug/occurrences?$periode$suite")['occurrences'] ?? [], 'titre');
+
+        // Les deux chapitres, ouverts au public : le réservé n'y est jamais.
+        $calendrier('chapitres', ['organisateurs' => [['id' => $bearn], ['id' => $euskadi]]]);
+        self::assertResponseStatusCodeSame(201);
+        self::assertSame(['Béarn public', 'Euskadi public'], $titres('chapitres'));
+
+        // Tout ce qui descend du Béarn : le chapitre, son MC, l'association du MC, pas le MC du Nord ni Euskadi.
+        $calendrier('bearn', ['organisateurs' => [['id' => $bearn, 'descendants' => true]]]);
+        self::assertSame(['Béarn public', 'MC Gaves avant l\'alliance', 'Association du MC'], $titres('bearn'));
+        // Tout ce qui descend de la mère : ses deux chapitres, leur descendance, Productions n'en fait pas partie.
+        $calendrier('mere', ['organisateurs' => [['id' => $mere, 'descendants' => true]]]);
+        self::assertSame(['Béarn public', 'Euskadi public', 'MC Gaves avant l\'alliance', 'Association du MC', 'Mère'], $titres('mere'));
+
+        // L'alliance : JaXaJ et ses chapitres depuis toujours, le MC des Gaves depuis juin 2027, à la date de l'événement.
+        $calendrier('clubs-jokers', ['groupes' => [$jokers]]);
+        self::assertSame(['Béarn public', 'Euskadi public', 'Mère'], $titres('clubs-jokers'));
+        self::assertSame(['MC Gaves dans l\'alliance'], $titres('clubs-jokers', 'du=2027-07-01&au=2027-07-31'));
+
+        // Les sous-types, les catégories, et leur combinaison (ET).
+        $calendrier('assos', ['sousTypes' => ['association']]);
+        self::assertSame(['Productions', 'Association du MC'], $titres('assos'));
+        $calendrier('concerts', ['categories' => ['concert']]);
+        self::assertSame(['Béarn public'], $titres('concerts'));
+        $calendrier('mc-du-bearn', ['organisateurs' => [['id' => $bearn, 'descendants' => true]], 'sousTypes' => ['club_moto']]);
+        self::assertSame(['Béarn public', 'MC Gaves avant l\'alliance'], $titres('mc-du-bearn'));
+
+        // Ce que voit l'administration : le réservé aussi, hors calendrier.
+        $tous = array_column($this->lire('/api/occurrences?du=2027-03-01&au=2027-03-31'), 'titre');
+        self::assertContains('Béarn réservé', $tous);
+        self::assertNotContains('Béarn réservé', $titres('chapitres'));
+        self::assertNotContains('Béarn réservé', array_column($this->lire('/api/calendriers/'.$this->lire('/api/calendriers')[0]['id'].'/occurrences?du=2027-03-01&au=2027-03-31'), 'titre'));
+
+        // La partie publique ne révèle rien de ce qui est réservé, et ne donne pas le niveau.
+        $occ = $this->public('/public/calendriers/chapitres/occurrences?annee=2027')['occurrences'][0];
+        self::assertArrayNotHasKey('ouvertJusqua', $occ);
+        self::assertSame('JaXaJ MC Béarn', $occ['organisateurs'][0]['nom']);
+
+        // Accès par lien : sans le secret, le calendrier n'existe pas.
+        $secret = $calendrier('interne', ['organisateurs' => [['id' => $bearn]]], ['acces' => 'lien']);
+        self::assertResponseStatusCodeSame(201);
+        self::assertNotEmpty($secret['jeton']);
+        $this->public('/public/calendriers/interne/occurrences?annee=2027');
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame(['Béarn public'], $titres('interne', 'annee=2027', '&jeton='.$secret['jeton']));
+        self::assertNotContains('interne', array_column($this->public('/public/calendriers'), 'slug'));
+        self::assertContains('chapitres', array_column($this->public('/public/calendriers'), 'slug'));
+
+        // Refusés : un critère inconnu, un slug mal formé, un doublon.
+        $calendrier('bidon', ['couleur' => 'rouge']);
+        self::assertResponseStatusCodeSame(422);
+        $calendrier('Mauvais Slug', []);
+        self::assertResponseStatusCodeSame(422);
+        $calendrier('chapitres', []);
+        self::assertResponseStatusCodeSame(409);
+        $this->public('/public/calendriers/inexistant/occurrences?annee=2027');
+        self::assertResponseStatusCodeSame(404);
+    }
+}

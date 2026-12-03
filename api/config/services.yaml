@@ -1,0 +1,14 @@
+parameters:
+
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    App\:
+        resource: '../src/'
+        exclude:
+            - '../src/Entity/'
+            - '../src/Kernel.php'
+            - '../src/Filter/'       # instanciés dans les ressources (QueryParameter)
+            - '../src/Security/Utilisateur.php'  # construit depuis le jeton

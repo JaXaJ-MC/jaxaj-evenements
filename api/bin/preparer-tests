@@ -1,0 +1,15 @@
+#!/bin/bash
+# Prépare l'environnement de test : clés JWT de test et base evenements_test.
+# La connexion PostgreSQL vient des variables PGHOST, PGPORT, PGUSER (et PGPASSWORD).
+#   PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres bin/preparer-tests
+set -euo pipefail
+cd "$(dirname "$0")/.."
+APP_ENV=test php bin/console lexik:jwt:generate-keypair --skip-if-exists -q
+dropdb --if-exists evenements_test
+createdb evenements_test
+# L'annuaire (organisations, fiches, groupes) vient de jaxaj-membres, dont le dépôt est à côté.
+MEMBRES=${MEMBRES:-../../jaxaj-membres}
+for f in "$MEMBRES/sql/01_schema.sql" "$MEMBRES/sql/02_reference.sql" ../sql/01_schema.sql ../sql/02_reference.sql; do
+  psql -X -q -v ON_ERROR_STOP=1 -d evenements_test -f "$f" >/dev/null
+done
+echo "Base evenements_test prête."
