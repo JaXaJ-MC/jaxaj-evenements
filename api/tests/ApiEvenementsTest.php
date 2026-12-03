@@ -359,7 +359,7 @@ class ApiEvenementsTest extends WebTestCase
         self::assertEqualsCanonicalizing(['D\'Euskadi', 'Du Club'], $titres('euskadi'));
         self::assertSame(['Du Club'], $titres('club'));
         self::assertEqualsCanonicalizing(['Du Béarn', 'D\'Euskadi', 'Du Club', 'De Productions', 'Ouverture mensuelle'], $titres('tous'));
-        self::assertSame('Béarn', $this->public('/public/calendriers/bearn/occurrences?annee=2027')['calendrier']['titre']);
+        self::assertSame('Calendrier JaXaJ MC Béarn', $this->public('/public/calendriers/bearn/occurrences?annee=2027')['calendrier']['titre']);
 
         // Une série donne sa règle et son rythme à qui dessine la légende ; un événement unique, pas de règle.
         $occ = array_values(array_filter($this->public('/public/calendriers/tous/occurrences?du=2027-03-01&au=2027-03-31')['occurrences'], fn ($o) => 'Ouverture mensuelle' === $o['titre']))[0];
