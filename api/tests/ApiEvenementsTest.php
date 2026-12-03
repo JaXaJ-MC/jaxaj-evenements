@@ -138,6 +138,21 @@ class ApiEvenementsTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
+    public function testLieuGoogle(): void
+    {
+        // Sans clé Google, la recherche se dit indisponible mais ne casse rien.
+        $r = $this->lire('/api/lieux/recherche?q=salle');
+        self::assertFalse($r['disponible']);
+        $lieu = $this->envoyer('POST', '/api/lieux', ['nom' => 'Salle des fêtes', 'googlePlaceId' => 'ChIJabcdefghij', 'latitude' => 43.295, 'longitude' => -0.37]);
+        self::assertResponseStatusCodeSame(201);
+        self::assertSame('ChIJabcdefghij', array_values(array_filter($this->lire('/api/lieux'), fn ($l) => $l['id'] === $lieu['id']))[0]['googlePlaceId']);
+        $this->envoyer('POST', '/api/lieux', ['nom' => 'Mauvais', 'googlePlaceId' => 'a b']);
+        self::assertResponseStatusCodeSame(422);
+        // Modifier le nom garde l'identifiant.
+        $this->envoyer('PATCH', '/api/lieux/'.$lieu['id'], ['nom' => 'Salle municipale']);
+        self::assertSame('ChIJabcdefghij', array_values(array_filter($this->lire('/api/lieux'), fn ($l) => $l['id'] === $lieu['id']))[0]['googlePlaceId']);
+    }
+
     public function testSerieEtExceptions(): void
     {
         $lieu = $this->envoyer('POST', '/api/lieux', ['nom' => 'Bar des Gaves', 'commune' => 'Pau', 'departement' => '64']);

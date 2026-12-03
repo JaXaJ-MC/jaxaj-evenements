@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Security\Utilisateur;
+use App\Service\RechercheLieux;
 use Doctrine\DBAL\Connection;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -18,12 +19,44 @@ use Symfony\Component\Uid\Uuid;
 #[IsGranted(Utilisateur::ADMIN)]
 final class LieuxController extends AbstractController
 {
-    public function __construct(private Connection $base) {}
+    public function __construct(private Connection $base, private RechercheLieux $recherche) {}
 
     #[Route('/api/lieux', methods: ['GET'])]
     public function liste(): JsonResponse
     {
-        return $this->json($this->base->fetchAllAssociative('select id, nom, commune, departement, pays, latitude, longitude from evenement.lieu order by nom'));
+        return $this->json($this->base->fetchAllAssociative('select id, nom, commune, departement, pays, latitude, longitude, google_place_id as "googlePlaceId" from evenement.lieu order by nom'));
+    }
+
+    /** Recherche dans Google Maps : ?q=… (suggestions) ; sans q, dit seulement si la recherche est configurée. */
+    #[Route('/api/lieux/recherche', methods: ['GET'])]
+    public function rechercher(Request $requete): JsonResponse
+    {
+        $q = trim((string) $requete->query->get('q', ''));
+        if (!$this->recherche->disponible() || mb_strlen($q) < 3) {
+            return $this->json(['disponible' => $this->recherche->disponible(), 'suggestions' => []]);
+        }
+        try {
+            return $this->json(['disponible' => true, 'suggestions' => $this->recherche->chercher(mb_substr($q, 0, 200), $this->session($requete))]);
+        } catch (\RuntimeException $e) {
+            return $this->json(['detail' => $e->getMessage()], 502);
+        }
+    }
+
+    #[Route('/api/lieux/recherche/{placeId}', methods: ['GET'], requirements: ['placeId' => '[A-Za-z0-9_-]{10,300}'])]
+    public function detailGoogle(string $placeId, Request $requete): JsonResponse
+    {
+        try {
+            return $this->json($this->recherche->detail($placeId, $this->session($requete)));
+        } catch (\RuntimeException $e) {
+            return $this->json(['detail' => $e->getMessage()], 502);
+        }
+    }
+
+    private function session(Request $requete): ?string
+    {
+        $s = (string) $requete->query->get('session', '');
+
+        return preg_match('/^[A-Za-z0-9-]{8,64}$/', $s) ? $s : null;
     }
 
     #[Route('/api/lieux', methods: ['POST'])]
@@ -39,7 +72,7 @@ final class LieuxController extends AbstractController
     #[Route('/api/lieux/{id}', methods: ['PATCH'], requirements: ['id' => '[0-9a-f-]{36}'])]
     public function modifier(string $id, Request $requete): JsonResponse
     {
-        $d = $this->valeurs($requete, $this->base->fetchAssociative('select nom, commune, departement, pays, latitude, longitude from evenement.lieu where id = :i', ['i' => $id]) ?: null);
+        $d = $this->valeurs($requete, $this->base->fetchAssociative('select nom, commune, departement, pays, latitude, longitude, google_place_id as "googlePlaceId" from evenement.lieu where id = :i', ['i' => $id]) ?: null);
 
         return $this->base->transactional(fn () => $this->base->update('evenement.lieu', $d, ['id' => $id]))
             ? $this->json(['id' => $id]) : $this->json(['detail' => 'Lieu inconnu.'], 404);
@@ -72,6 +105,11 @@ final class LieuxController extends AbstractController
             throw new \DomainException('latitude et longitude vont ensemble (degrés décimaux).');
         }
 
-        return ['nom' => $nom, 'commune' => $texte('commune'), 'departement' => $texte('departement', 60), 'pays' => $pays, 'latitude' => $lat, 'longitude' => $lon];
+        $place = $texte('googlePlaceId', 300);
+        if (null !== $place && !preg_match('/^[A-Za-z0-9_-]{10,300}$/', $place)) {
+            throw new \DomainException('googlePlaceId : identifiant Google Maps invalide.');
+        }
+
+        return ['nom' => $nom, 'commune' => $texte('commune'), 'departement' => $texte('departement', 60), 'pays' => $pays, 'latitude' => $lat, 'longitude' => $lon, 'google_place_id' => $place];
     }
 }

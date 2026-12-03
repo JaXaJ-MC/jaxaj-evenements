@@ -16,6 +16,7 @@ create table evenement.lieu (
   pays        char(2) not null default 'FR' check (pays ~ '^[A-Z]{2}$'),  -- ISO 3166-1
   latitude    numeric(9, 6),
   longitude   numeric(9, 6),
+  google_place_id text,  -- identifiant Google Maps (place_id), seule donnée de Google conservée
   cree_le     timestamptz not null default now(),
   modifie_le  timestamptz not null default now(),
   check ((latitude is null) = (longitude is null))
