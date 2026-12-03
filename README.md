@@ -31,6 +31,10 @@ Toutes les routes `/api` demandent un jeton avec le droit `evenements:admin`. Le
 
 Règles refusées : 422 avec le message ; doublons et références : 409.
 
+## Déploiement
+
+Une poussée sur `main` lance les tests sur GitHub, puis `jaxaj-deployer evenements` sur la Dédibox (voir `infra-dedibox`). L'API est servie sous `https://jaxaj.maxo2.eu/evenements/`, la partie publique sous `/evenements/public/`. Le rôle PostgreSQL `evenements` ne lit de l'annuaire que ce qui n'est pas personnel : ni dates de naissance, ni coordonnées, ni adhésions.
+
 ## Développement et tests
 
 ```sh
@@ -44,7 +48,6 @@ Les tests fabriquent des jetons avec une paire de clés propre aux tests ; chaqu
 
 ## À faire
 
-- Déploiement sur la Dédibox : rôle et schéma PostgreSQL, droits de lecture sur l'annuaire, nginx (`/evenements/`), `jaxaj-deployer`.
 - Import de la feuille Google, avec une file « à relire ».
 - L'image annuelle du calendrier (`calendrier-annuel`) lue depuis `/public/calendriers/…` au lieu de la feuille.
 - Écrans de saisie dans `jaxaj-gestion`.

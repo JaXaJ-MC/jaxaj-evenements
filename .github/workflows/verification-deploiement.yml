@@ -1,4 +1,4 @@
-name: Vérification
+name: Vérification et déploiement
 
 on:
   push:
@@ -9,8 +9,6 @@ on:
 permissions:
   contents: read
 
-# Le déploiement sur la Dédibox sera ajouté quand le serveur saura déployer « evenements »
-# (jaxaj-deployer, base, droits sur l'annuaire : voir infra-dedibox).
 jobs:
   verification:
     runs-on: ubuntu-latest
@@ -36,3 +34,23 @@ jobs:
       - run: php bin/phpunit
       - name: Les migrations s'appliquent sur une base neuve
         run: for f in ../sql/migrations/*.sql; do [ -e "$f" ] && psql -X -q -v ON_ERROR_STOP=1 -d evenements_test -f "$f"; done; true
+
+  # Déploiement sur la Dédibox : seulement depuis main, une fois les tests passés. La clé
+  # DEDIBOX_CLE ne peut lancer que jaxaj-deployer (commande forcée côté serveur) ; DEDIBOX_HOTE
+  # est l'empreinte du serveur, vérifiée avant toute connexion. Ces deux secrets sont dans GitHub,
+  # jamais dans le dépôt.
+  deploiement:
+    needs: verification
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: { group: deploiement-evenements, cancel-in-progress: false }
+    steps:
+      - name: Déployer sur la Dédibox
+        env:
+          CLE: ${{ secrets.DEDIBOX_CLE }}
+          HOTE: ${{ secrets.DEDIBOX_HOTE }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$CLE" > ~/.ssh/deploiement && chmod 600 ~/.ssh/deploiement
+          printf '%s\n' "$HOTE" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploiement -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes jaxaj@51.159.2.167 evenements
