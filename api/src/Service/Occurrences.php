@@ -63,7 +63,7 @@ final class Occurrences
                     'evenement' => $id, 'titre' => $titre, 'description' => $e['description'],
                     'debut' => $debut->format('Y-m-d'), 'fin' => $fin->format('Y-m-d'),
                     'jourSerie' => $e['regle'] ? $origine->format('Y-m-d') : null, 'serie' => null !== $e['regle'],
-                    'mensuelle' => $e['regle'] ? Regle::estMensuelle($e['regle']) : false,
+                    'regle' => $e['regle'], 'mensuelle' => $e['regle'] ? Regle::estMensuelle($e['regle']) : false,
                     'statut' => $statut, 'categorie' => $e['categorie'], 'ouvertJusqua' => $e['ouvert_jusqua'],
                     'lienInscription' => $e['lien_inscription'], 'lieu' => null === $lieu ? null : ($lieux[$lieu] ?? null),
                     'organisateurs' => array_map(fn ($o) => ['id' => $o['entite'], 'nom' => $o['nom'], 'principal' => $o['principal']], $organisateurs[$id] ?? []),

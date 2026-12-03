@@ -223,13 +223,13 @@ class ApiEvenementsTest extends WebTestCase
         $titres = fn (string $slug, string $periode = 'du=2027-03-01&au=2027-03-31', string $suite = '') => array_column($this->public("/public/calendriers/$slug/occurrences?$periode$suite")['occurrences'] ?? [], 'titre');
 
         // Les deux chapitres, ouverts au public : le réservé n'y est jamais.
-        $calendrier('chapitres', ['organisateurs' => [['id' => $bearn], ['id' => $euskadi]]]);
+        $chapitres = $calendrier('chapitres', ['organisateurs' => [['id' => $bearn], ['id' => $euskadi]]]);
         self::assertResponseStatusCodeSame(201);
         self::assertSame(['Béarn public', 'Euskadi public'], $titres('chapitres'));
 
         // Tout ce qui descend du Béarn : le chapitre, son MC, l'association du MC, pas le MC du Nord ni Euskadi.
-        $calendrier('bearn', ['organisateurs' => [['id' => $bearn, 'descendants' => true]]]);
-        self::assertSame(['Béarn public', 'MC Gaves avant l\'alliance', 'Association du MC'], $titres('bearn'));
+        $calendrier('descendance-bearn', ['organisateurs' => [['id' => $bearn, 'descendants' => true]]]);
+        self::assertSame(['Béarn public', 'MC Gaves avant l\'alliance', 'Association du MC'], $titres('descendance-bearn'));
         // Tout ce qui descend de la mère : ses deux chapitres, leur descendance, Productions n'en fait pas partie.
         $calendrier('mere', ['organisateurs' => [['id' => $mere, 'descendants' => true]]]);
         self::assertSame(['Béarn public', 'Euskadi public', 'MC Gaves avant l\'alliance', 'Association du MC', 'Mère'], $titres('mere'));
@@ -251,7 +251,7 @@ class ApiEvenementsTest extends WebTestCase
         $tous = array_column($this->lire('/api/occurrences?du=2027-03-01&au=2027-03-31'), 'titre');
         self::assertContains('Béarn réservé', $tous);
         self::assertNotContains('Béarn réservé', $titres('chapitres'));
-        self::assertNotContains('Béarn réservé', array_column($this->lire('/api/calendriers/'.$this->lire('/api/calendriers')[0]['id'].'/occurrences?du=2027-03-01&au=2027-03-31'), 'titre'));
+        self::assertNotContains('Béarn réservé', array_column($this->lire('/api/calendriers/'.$chapitres['id'].'/occurrences?du=2027-03-01&au=2027-03-31'), 'titre'));
 
         // La partie publique ne révèle rien de ce qui est réservé, et ne donne pas le niveau.
         $occ = $this->public('/public/calendriers/chapitres/occurrences?annee=2027')['occurrences'][0];
@@ -277,5 +277,30 @@ class ApiEvenementsTest extends WebTestCase
         self::assertResponseStatusCodeSame(409);
         $this->public('/public/calendriers/inexistant/occurrences?annee=2027');
         self::assertResponseStatusCodeSame(404);
+    }
+
+    /** Les calendriers de départ reproduisent l'image annuelle d'origine : le Club est commun à Béarn et Euskadi. */
+    public function testCalendriersDeDepart(): void
+    {
+        $e = fn (string $titre, string $organisation, array $plus = []) => $this->evenement(['titre' => $titre, 'debut' => '2027-03-10', 'organisateurs' => [$this->organisation($organisation)]] + $plus)['id'];
+        $e('Du Béarn', 'JaXaJ MC Béarn');
+        $e('D\'Euskadi', 'JaXaJ MC Euskadi');
+        $e('Du Club', 'JaXaJ MC');
+        $e('De Productions', 'JaXaJ Productions');
+        $e('Réservé du Club', 'JaXaJ MC', ['ouvertJusqua' => 'full_patch']);
+        $serie = $this->evenement(['titre' => 'Ouverture mensuelle', 'debut' => null, 'regle' => '2e vendredi', 'organisateurs' => [$this->organisation('JaXaJ MC Béarn')]]);
+
+        $titres = fn (string $slug) => array_column($this->public("/public/calendriers/$slug/occurrences?du=2027-03-01&au=2027-03-31")['occurrences'], 'titre');
+        self::assertEqualsCanonicalizing(['tous', 'bearn', 'euskadi', 'club'], array_column($this->public('/public/calendriers'), 'slug'));
+        self::assertEqualsCanonicalizing(['Du Béarn', 'Du Club', 'Ouverture mensuelle'], $titres('bearn'));
+        self::assertEqualsCanonicalizing(['D\'Euskadi', 'Du Club'], $titres('euskadi'));
+        self::assertSame(['Du Club'], $titres('club'));
+        self::assertEqualsCanonicalizing(['Du Béarn', 'D\'Euskadi', 'Du Club', 'De Productions', 'Ouverture mensuelle'], $titres('tous'));
+        self::assertSame('Béarn', $this->public('/public/calendriers/bearn/occurrences?annee=2027')['calendrier']['titre']);
+
+        // Une série donne sa règle et son rythme à qui dessine la légende ; un événement unique, pas de règle.
+        $occ = array_values(array_filter($this->public('/public/calendriers/tous/occurrences?du=2027-03-01&au=2027-03-31')['occurrences'], fn ($o) => 'Ouverture mensuelle' === $o['titre']))[0];
+        self::assertSame(['2e vendredi', true, '2027-03-12'], [$occ['regle'], $occ['mensuelle'], $occ['debut']]);
+        self::assertNull($this->public('/public/calendriers/club/occurrences?annee=2027')['occurrences'][0]['regle']);
     }
 }
