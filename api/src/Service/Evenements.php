@@ -47,7 +47,7 @@ final class Evenements
         $organisateurs = $this->base->fetchAllAssociative(
             "select o.entite_id as entite, o.principal,
                     coalesce((select nom from annuaire.organisation where id = o.entite_id), (select nom from annuaire.personne where id = o.entite_id)) as nom,
-                    evenement.sous_type_de(o.entite_id) as \"sousType\"
+                    evenement.sous_type_de(o.entite_id) as \"sousType\", evenement.couleurs_de(o.entite_id) as couleurs
              from evenement.organisateur o where o.evenement_id = :i order by o.principal desc, 3", ['i' => $id]);
 
         return [
@@ -56,12 +56,21 @@ final class Evenements
             'mensuelle' => $e['regle'] ? Regle::estMensuelle($e['regle']) : false,
             'lieu' => $e['lieu_id'] ? ['id' => $e['lieu_id'], 'nom' => $e['lieu_nom'], 'commune' => $e['lieu_commune']] : null,
             'categorie' => $e['categorie'], 'statut' => $e['statut'], 'ouvertJusqua' => $e['ouvert_jusqua'], 'lienInscription' => $e['lien_inscription'],
-            'organisateurs' => array_map(fn ($o) => ['entite' => $o['entite'], 'nom' => $o['nom'], 'sousType' => $o['sousType'], 'principal' => (bool) $o['principal']], $organisateurs),
+            'organisateurs' => array_map(fn ($o) => ['entite' => $o['entite'], 'nom' => $o['nom'], 'sousType' => $o['sousType'], 'principal' => (bool) $o['principal']]
+                + self::couleurs($o['couleurs']), $organisateurs),
             'exceptions' => $e['regle'] ? $this->base->fetchAllAssociative(
                 'select id, jour, type, nouveau_debut as "nouveauDebut", nouvelle_fin as "nouvelleFin", titre, lieu_id as lieu, statut
                  from evenement.exception where evenement_id = :i order by jour', ['i' => $id]) : [],
             'source' => $e['source'], 'sourceId' => $e['source_id'],
         ];
+    }
+
+    /** @return array{couleurs: list<string>, couleurTexte: ?string} les couleurs lues dans l'annuaire (jsonb) */
+    public static function couleurs(string $json): array
+    {
+        $c = json_decode($json, true) ?: [];
+
+        return ['couleurs' => $c['couleurs'] ?? [], 'couleurTexte' => $c['texte'] ?? null];
     }
 
     /**

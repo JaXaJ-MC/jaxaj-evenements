@@ -102,7 +102,8 @@ class ApiEvenementsTest extends WebTestCase
         $bearn = $this->organisation('JaXaJ MC Béarn');
         $e = $this->evenement(['titre' => 'Concert de printemps', 'debut' => '2027-04-10', 'fin' => '2027-04-11', 'categorie' => 'concert', 'lienInscription' => 'https://exemple.org/inscription']);
         self::assertResponseStatusCodeSame(201);
-        self::assertSame(['2027-04-10', '2027-04-11', null, [['entite' => $bearn, 'nom' => 'JaXaJ MC Béarn', 'sousType' => 'club_moto', 'principal' => true]]],
+        self::assertSame(['2027-04-10', '2027-04-11', null, [['entite' => $bearn, 'nom' => 'JaXaJ MC Béarn', 'sousType' => 'club_moto', 'principal' => true,
+            'couleurs' => ['#FFD700', '#FF0000', '#0000FF'], 'couleurTexte' => '#000000']]],
             [$e['debut'], $e['fin'], $e['regle'], $e['organisateurs']]);
 
         // Une date seule : la fin est le même jour.
@@ -136,6 +137,32 @@ class ApiEvenementsTest extends WebTestCase
         self::assertResponseStatusCodeSame(204);
         $this->lire('/api/evenements/'.$e['id']);
         self::assertResponseStatusCodeSame(404);
+    }
+
+    public function testCouleursDesOrganisateurs(): void
+    {
+        $bearn = $this->organisation('JaXaJ MC Béarn');
+        $mc = $this->structure('MC des Gaves', 'club_moto', $bearn);
+        $asso = $this->structure('Les Amis de la Route', 'association', $mc);
+        $this->evenement(['titre' => 'Sortie', 'debut' => '2027-05-01', 'organisateurs' => [$asso]]);
+        $couleurs = fn () => $this->lire('/api/occurrences?du=2027-05-01&au=2027-05-31')[0]['organisateurs'][0];
+
+        // Sans couleur propre, l'association prend celle de ce dont elle dépend, de loin en loin : ici le Béarn.
+        self::assertSame([['#FFD700', '#FF0000', '#0000FF'], '#000000'], [$couleurs()['couleurs'], $couleurs()['couleurTexte']]);
+        // Le MC choisit les siennes, et l'association hérite du MC.
+        $this->base()->executeStatement("update annuaire.personne set couleurs = '{#00FF00,#FFFFFF}', couleur_texte = '#000000' where id = :i", ['i' => $mc]);
+        self::assertSame(['#00FF00', '#FFFFFF'], $couleurs()['couleurs']);
+        // Elle a les siennes : celles du MC ne comptent plus.
+        $this->base()->executeStatement("update annuaire.personne set couleurs = '{#123456}', couleur_texte = null where id = :i", ['i' => $asso]);
+        self::assertSame([['#123456'], null], [$couleurs()['couleurs'], $couleurs()['couleurTexte']]);
+        // Rien dans toute la chaîne : pas de couleur, c'est l'affichage qui choisit.
+        $sansCouleur = $this->structure('MC du Nord', 'club_moto');
+        $this->evenement(['titre' => 'Nord', 'debut' => '2027-05-02', 'organisateurs' => [$sansCouleur]]);
+        $nord = array_values(array_filter($this->lire('/api/occurrences?du=2027-05-01&au=2027-05-31'), fn ($o) => 'Nord' === $o['titre']))[0];
+        self::assertSame([[], null], [$nord['organisateurs'][0]['couleurs'], $nord['organisateurs'][0]['couleurTexte']]);
+        // La partie publique les donne aussi.
+        $this->envoyer('POST', '/api/calendriers', ['slug' => 'tout-mai', 'titre' => 'Tout mai', 'definition' => []]);
+        self::assertSame(['#123456'], $this->public('/public/calendriers/tout-mai/occurrences?du=2027-05-01&au=2027-05-31')['occurrences'][0]['organisateurs'][0]['couleurs']);
     }
 
     public function testLieuGoogle(): void

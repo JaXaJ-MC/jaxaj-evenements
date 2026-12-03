@@ -14,6 +14,10 @@ Il a un titre, une description, un lieu (table des lieux), une catégorie, un st
 
 Reprise à l'identique de la feuille du calendrier (`Service/Regle`) : une date (`2027-03-13`, `13/03/2027`, `13 mars`), une période (`2027-09-10..2027-09-12`, `10/04 au 11/04`), un rythme mensuel (`2e vendredi`, `dernier vendredi sauf juillet, août`, `chaque mardi`), un jour de l'année (`dernier samedi de janvier`, `1er samedi d'avril`), un week-end (`2e week-end de janvier`, compté à partir du samedi). Une date sans année et une règle valent pour toutes les années. Une période de plus d'un an est refusée.
 
+## Couleurs des organisateurs
+
+Chaque organisateur est rendu avec ses couleurs, lues dans l'annuaire (`evenement.couleurs_de`) : `couleurs` (la principale, puis des bandes) et `couleurTexte`. Une structure sans couleur propre prend celles de la première structure dont elle dépend qui en a ; sans couleur dans toute la chaîne, la liste est vide et c'est l'affichage qui choisit. Elles sont dans les événements, dans les occurrences et dans la partie publique. Elles se règlent sur la fiche de l'organisateur (application des membres), pas ici.
+
 ## Occurrences et exceptions
 
 Les occurrences d'une série se **calculent à la demande**, pour la période demandée (`Service/Occurrences`) : rien n'est stocké pour des années. Une **exception** vise une occurrence, repérée par son premier jour, qui doit exister dans la série :
