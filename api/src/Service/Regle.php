@@ -113,6 +113,30 @@ final class Regle
         throw new \InvalidArgumentException(sprintf('« %s » non reconnu', trim($brut)));
     }
 
+    /**
+     * Une date ou une période avec son année (« 2027-03-13 », « 10/04/2027 au 11/04/2027 ») est un
+     * événement unique : [début, fin] en AAAA-MM-JJ. Sans année (« 13 mars »), ou pour un rythme
+     * (« 2e vendredi »), c'est une série et on rend null.
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    public static function fixe(string $brut): ?array
+    {
+        $a = self::occurrences($brut, 2028);
+        $b = self::occurrences($brut, 2032);   // deux années bissextiles : le 29 février passe
+        if (1 !== count($a) || 1 !== count($b) || $a[0][0] != $b[0][0] || $a[0][1] != $b[0][1]) {
+            return null;
+        }
+
+        return [$a[0][0]->format('Y-m-d'), $a[0][1]->format('Y-m-d')];
+    }
+
+    /** Un nom sans accents ni majuscules, pour comparer (« Béarn » → « bearn »). */
+    public static function normer(string $s): string
+    {
+        return self::norm($s);
+    }
+
     /** La règle est-elle comprise ? On essaie une année bissextile, pour accepter le 29 février. */
     public static function valider(string $brut): ?string
     {

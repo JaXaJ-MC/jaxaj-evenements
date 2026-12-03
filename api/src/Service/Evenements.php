@@ -67,9 +67,9 @@ final class Evenements
     /**
      * Crée ($id null) ou modifie un événement. En modification, les clés absentes de $d gardent leur
      * valeur ; pour passer d'un événement unique à une série (ou l'inverse), on donne `regle` et on
-     * met `debut` et `fin` à null.
+     * met `debut` et `fin` à null. `$origine` ([source, identifiant]) marque un événement importé.
      */
-    public function enregistrer(?string $id, array $d): string
+    public function enregistrer(?string $id, array $d, ?array $origine = null): string
     {
         if (null !== $id) {
             $actuel = $this->lire($id) ?? throw new \DomainException('Événement inconnu.');
@@ -83,14 +83,14 @@ final class Evenements
         }
         $v = $this->valider($d);
         $id ??= (string) Uuid::v7();
-        $this->base->transactional(function () use ($id, $v, $d) {
+        $this->base->transactional(function () use ($id, $v, $d, $origine) {
             $champs = ['titre' => $v['titre'], 'description' => $v['description'], 'debut' => $v['debut'], 'fin' => $v['fin'], 'regle' => $v['regle'],
                 'valide_du' => $v['valideDu'], 'valide_au' => $v['valideAu'], 'lieu_id' => $v['lieu'], 'categorie' => $v['categorie'],
                 'statut' => $v['statut'], 'ouvert_jusqua' => $v['ouvertJusqua'], 'lien_inscription' => $v['lienInscription']];
             if ($this->base->fetchOne('select 1 from evenement.evenement where id = :i', ['i' => $id])) {
                 $this->base->update('evenement.evenement', $champs, ['id' => $id]);
             } else {
-                $this->base->insert('evenement.evenement', ['id' => $id] + $champs);
+                $this->base->insert('evenement.evenement', ['id' => $id] + $champs + ($origine ? ['source' => $origine[0], 'source_id' => $origine[1]] : []));
             }
             $this->base->delete('evenement.organisateur', ['evenement_id' => $id]);
             foreach ($v['organisateurs'] as $o) {

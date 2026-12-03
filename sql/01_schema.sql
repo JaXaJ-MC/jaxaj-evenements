@@ -93,6 +93,14 @@ create table evenement.exception (
   check (type = 'deplacee' or (nouveau_debut is null and nouvelle_fin is null))
 );
 
+-- Correspondance entre les noms d'organisateur de la feuille (« Béarn », « Club ») et les entités de
+-- l'annuaire. Remplie par l'import ; le nom est sans accents ni majuscules.
+create table evenement.correspondance_organisateur (
+  nom       text primary key,
+  entite_id uuid not null references annuaire.entite (id),
+  cree_le   timestamptz not null default now()
+);
+
 -- Un calendrier est un filtre enregistré, avec un titre et un accès. La définition (JSON) dit quels
 -- événements il montre : { organisateurs: [{ id, descendants }], groupes: [uuid], sousTypes: [...],
 -- categories: [...] }. Les critères d'un même type s'additionnent (OU), les types se combinent (ET).
