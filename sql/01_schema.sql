@@ -144,7 +144,7 @@ language sql stable as $$
 $$;
 
 -- Les couleurs d'une entité : les siennes, sinon celles de la première entité dont elle dépend qui en a, sinon aucune.
--- { "couleurs": ["#FFD700", "#FF0000"], "texte": "#000000" } ; la première couleur est la principale, les autres des bandes.
+-- { "couleurs": ["#FFD700", "#FF0000"], "texte": "#000000", "liseret": null } ; la première couleur est la principale, les autres des bandes.
 create function evenement.couleurs_de(p_entite uuid) returns jsonb
 language sql stable as $$
   with recursive ascendants(id, n) as (
@@ -154,12 +154,13 @@ language sql stable as $$
   ), propres as (
     select a.n,
            coalesce((select couleurs from annuaire.personne where id = a.id), (select couleurs from annuaire.organisation where id = a.id)) as c,
-           coalesce((select couleur_texte from annuaire.personne where id = a.id), (select couleur_texte from annuaire.organisation where id = a.id)) as t
+           coalesce((select couleur_texte from annuaire.personne where id = a.id), (select couleur_texte from annuaire.organisation where id = a.id)) as t,
+           coalesce((select couleur_liseret from annuaire.personne where id = a.id), (select couleur_liseret from annuaire.organisation where id = a.id)) as l
     from ascendants a
   )
   select coalesce(
-    (select jsonb_build_object('couleurs', to_jsonb(c), 'texte', t) from propres where cardinality(c) > 0 order by n limit 1),
-    jsonb_build_object('couleurs', '[]'::jsonb, 'texte', null))
+    (select jsonb_build_object('couleurs', to_jsonb(c), 'texte', t, 'liseret', l) from propres where cardinality(c) > 0 order by n limit 1),
+    jsonb_build_object('couleurs', '[]'::jsonb, 'texte', null, 'liseret', null))
 $$;
 
 create trigger maj before update on evenement.lieu for each row execute function annuaire.maj_modifie_le();

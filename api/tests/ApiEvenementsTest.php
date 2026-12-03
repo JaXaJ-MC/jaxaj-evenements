@@ -103,7 +103,7 @@ class ApiEvenementsTest extends WebTestCase
         $e = $this->evenement(['titre' => 'Concert de printemps', 'debut' => '2027-04-10', 'fin' => '2027-04-11', 'categorie' => 'concert', 'lienInscription' => 'https://exemple.org/inscription']);
         self::assertResponseStatusCodeSame(201);
         self::assertSame(['2027-04-10', '2027-04-11', null, [['entite' => $bearn, 'nom' => 'JaXaJ MC Béarn', 'sousType' => 'club_moto', 'principal' => true,
-            'couleurs' => ['#FFD700', '#FF0000', '#0000FF'], 'couleurTexte' => '#000000']]],
+            'couleurs' => ['#FFD700', '#FF0000', '#0000FF'], 'couleurTexte' => '#000000', 'couleurLiseret' => null]]],
             [$e['debut'], $e['fin'], $e['regle'], $e['organisateurs']]);
 
         // Une date seule : la fin est le même jour.
@@ -155,6 +155,9 @@ class ApiEvenementsTest extends WebTestCase
         // Elle a les siennes : celles du MC ne comptent plus.
         $this->base()->executeStatement("update annuaire.personne set couleurs = '{#123456}', couleur_texte = null where id = :i", ['i' => $asso]);
         self::assertSame([['#123456'], null], [$couleurs()['couleurs'], $couleurs()['couleurTexte']]);
+        // Le liseré suit les couleurs (celles de l'association, ici).
+        $this->base()->executeStatement("update annuaire.personne set couleur_liseret = '#FF0000' where id = :i", ['i' => $asso]);
+        self::assertSame('#FF0000', $couleurs()['couleurLiseret']);
         // Rien dans toute la chaîne : pas de couleur, c'est l'affichage qui choisit.
         $sansCouleur = $this->structure('MC du Nord', 'club_moto');
         $this->evenement(['titre' => 'Nord', 'debut' => '2027-05-02', 'organisateurs' => [$sansCouleur]]);

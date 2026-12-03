@@ -68,7 +68,7 @@ final class Occurrences
                     'regle' => $e['regle'], 'mensuelle' => $e['regle'] ? Regle::estMensuelle($e['regle']) : false,
                     'statut' => $statut, 'categorie' => $e['categorie'], 'ouvertJusqua' => $e['ouvert_jusqua'],
                     'lienInscription' => $e['lien_inscription'], 'lieu' => null === $lieu ? null : ($lieux[$lieu] ?? null),
-                    'organisateurs' => array_map(fn ($o) => ['id' => $o['entite'], 'nom' => $o['nom'], 'principal' => $o['principal'], 'couleurs' => $o['couleurs'], 'couleurTexte' => $o['couleurTexte']], $organisateurs[$id] ?? []),
+                    'organisateurs' => array_map(fn ($o) => ['id' => $o['entite'], 'nom' => $o['nom'], 'principal' => $o['principal'], 'couleurs' => $o['couleurs'], 'couleurTexte' => $o['couleurTexte'], 'couleurLiseret' => $o['couleurLiseret']], $organisateurs[$id] ?? []),
                 ];
             }
         }

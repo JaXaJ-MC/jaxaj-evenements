@@ -65,12 +65,12 @@ final class Evenements
         ];
     }
 
-    /** @return array{couleurs: list<string>, couleurTexte: ?string} les couleurs lues dans l'annuaire (jsonb) */
+    /** @return array{couleurs: list<string>, couleurTexte: ?string, couleurLiseret: ?string} les couleurs lues dans l'annuaire (jsonb) */
     public static function couleurs(string $json): array
     {
         $c = json_decode($json, true) ?: [];
 
-        return ['couleurs' => $c['couleurs'] ?? [], 'couleurTexte' => $c['texte'] ?? null];
+        return ['couleurs' => $c['couleurs'] ?? [], 'couleurTexte' => $c['texte'] ?? null, 'couleurLiseret' => $c['liseret'] ?? null];
     }
 
     /**
