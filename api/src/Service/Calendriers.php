@@ -86,8 +86,8 @@ final class Calendriers
         if (!is_array($d)) {
             throw new \DomainException('definition : un objet est attendu.');
         }
-        if ($inconnus = array_diff(array_keys($d), ['organisateurs', 'groupes', 'sousTypes', 'categories', 'niveau'])) {
-            throw new \DomainException('definition : critère inconnu « '.reset($inconnus).' » (organisateurs, groupes, sousTypes, categories, niveau).');
+        if ($inconnus = array_diff(array_keys($d), ['organisateurs', 'groupes', 'sousTypes', 'categories', 'niveau', 'sansMensuels'])) {
+            throw new \DomainException('definition : critère inconnu « '.reset($inconnus).' » (organisateurs, groupes, sousTypes, categories, niveau, sansMensuels).');
         }
         $uuids = fn (array $l, string $quoi) => array_values(array_unique(array_map(
             fn ($x) => is_string($x) && Uuid::isValid($x) ? $x : throw new \DomainException("definition : $quoi : identifiants attendus."), $l)));
@@ -112,6 +112,12 @@ final class Calendriers
                 throw new \DomainException('definition : sousTypes : club_moto, association ou autre.');
             }
             $r['sousTypes'] = $types;
+        }
+        if (array_key_exists('sansMensuels', $d) && !is_bool($d['sansMensuels'])) {
+            throw new \DomainException('definition : sansMensuels : true ou false.');
+        }
+        if (!empty($d['sansMensuels'])) {
+            $r['sansMensuels'] = true;
         }
         if (!empty($d['niveau']) && 'public' !== $d['niveau']) {
             if (!in_array($d['niveau'], Evenements::NIVEAUX, true)) {

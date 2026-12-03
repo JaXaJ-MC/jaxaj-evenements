@@ -13,6 +13,7 @@ use Doctrine\DBAL\Connection;
  *   groupes        [uuid]                  l'un des organisateurs appartient au groupe à la date de l'occurrence
  *   sousTypes      [club_moto|association|autre]
  *   categories     [code]
+ *   sansMensuels   true                     écarte les séries à rythme mensuel (« 2e vendredi », « dernier samedi »…)
  *   niveau         full_patch…public       le niveau de la personne servie : on garde les événements ouverts jusqu'à ce
  *                                          niveau ou plus large (absent : public, donc les événements publics seuls)
  *
@@ -42,7 +43,11 @@ final class Occurrences
         $correspondance = new Correspondance($this->base, $filtre, array_unique(array_merge([], ...array_values(array_map(fn ($o) => array_column($o, 'entite'), $organisateurs)))));
 
         $resultat = [];
+        $sansMensuels = !empty($filtre['sansMensuels']);
         foreach ($evenements as $id => $e) {
+            if ($sansMensuels && $e['regle'] && Regle::estMensuelle($e['regle'])) {
+                continue;
+            }
             foreach ($this->dates($e, $du, $au) as [$origine, $debut, $fin]) {
                 $x = $exceptions[$id][$origine->format('Y-m-d')] ?? null;
                 $statut = $e['statut'];

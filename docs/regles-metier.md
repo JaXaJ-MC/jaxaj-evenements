@@ -37,6 +37,7 @@ Un calendrier (`slug`, `titre`, `acces`, `definition`) est un **filtre enregistr
 - `sousTypes` : `club_moto`, `association`, `autre` ; celui d'une fiche structure est le sien, la mère et les chapitres JaXaJ sont des clubs moto, Productions une association ;
 - `categories` : codes de catégories.
 
+- `sansMensuels` : `true` écarte les séries à rythme mensuel (`2e vendredi`, `chaque mardi`…), par exemple les ouvertures mensuelles ; les événements uniques et les dates annuelles restent. Faux ou absent : sans effet.
 - `niveau` : le niveau de la personne servie, de `famille` à `full_patch` : on garde les événements ouverts jusqu'à ce niveau ou plus largement (un calendrier `support` montre les événements réservés aux supports, à la famille, et les publics ; `full_patch` montre tout). Absent : `public`, les événements publics seuls.
 
 Un calendrier sans `niveau` ne montre que des événements publics ; un `niveau` réservé n'est accepté que sur un calendrier **par lien secret** (refusé en 422 sur un accès public, y compris en changeant l'accès), et la partie publique l'ignore pour un accès public. Pour un chapitre qui veut une adresse pour tout et une adresse pour le public : deux calendriers du même organisateur, l'un par lien avec `niveau: full_patch`, l'autre public.

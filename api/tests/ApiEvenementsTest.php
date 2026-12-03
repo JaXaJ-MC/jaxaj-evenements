@@ -168,6 +168,32 @@ class ApiEvenementsTest extends WebTestCase
         self::assertSame(['#123456'], $this->public('/public/calendriers/tout-mai/occurrences?du=2027-05-01&au=2027-05-31')['occurrences'][0]['organisateurs'][0]['couleurs']);
     }
 
+    public function testCalendrierSansMensuels(): void
+    {
+        $bearn = $this->organisation('JaXaJ MC Béarn');
+        $e = fn (array $plus) => $this->evenement(['organisateurs' => [$bearn]] + $plus);
+        $e(['titre' => 'Ouverture mensuelle', 'debut' => null, 'regle' => '2e vendredi']);
+        $e(['titre' => 'Chaque mardi', 'debut' => null, 'regle' => 'chaque mardi sauf juillet, août']);
+        $e(['titre' => 'Anniversaire', 'debut' => null, 'regle' => 'dernier samedi de janvier']);
+        $e(['titre' => 'Concert', 'debut' => '2027-01-15']);
+        $titres = fn (string $slug) => array_values(array_unique(array_column($this->public("/public/calendriers/$slug/occurrences?du=2027-01-01&au=2027-02-28")['occurrences'] ?? [], 'titre')));
+        $this->envoyer('POST', '/api/calendriers', ['slug' => 'avec', 'titre' => 'Avec', 'definition' => []]);
+        $this->envoyer('POST', '/api/calendriers', ['slug' => 'sans', 'titre' => 'Sans', 'definition' => ['sansMensuels' => true]]);
+        self::assertResponseStatusCodeSame(201);
+        self::assertContains('Ouverture mensuelle', $titres('avec'));
+        // Sans : les séries à rythme mensuel disparaissent ; l'événement unique et la date annuelle restent.
+        $sans = $titres('sans');
+        self::assertNotContains('Ouverture mensuelle', $sans);
+        self::assertNotContains('Chaque mardi', $sans);
+        self::assertContains('Anniversaire', $sans);
+        self::assertContains('Concert', $sans);
+        // Faux ou absent : sans effet (et pas enregistré) ; une valeur qui n'est pas un booléen est refusée.
+        $faux = $this->envoyer('POST', '/api/calendriers', ['slug' => 'faux', 'titre' => 'Faux', 'definition' => ['sansMensuels' => false]]);
+        self::assertSame([], (array) $faux['definition']);
+        $this->envoyer('POST', '/api/calendriers', ['slug' => 'mauvais', 'titre' => 'Mauvais', 'definition' => ['sansMensuels' => 'oui']]);
+        self::assertResponseStatusCodeSame(422);
+    }
+
     public function testLieuGoogle(): void
     {
         // Sans clé Google, la recherche se dit indisponible mais ne casse rien.
