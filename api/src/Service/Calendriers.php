@@ -58,6 +58,9 @@ final class Calendriers
             throw new \DomainException('acces : public (adresse ouverte) ou lien (adresse avec un secret).');
         }
         $definition = $this->definition($d['definition'] ?? []);
+        if (isset($definition['niveau']) && 'lien' !== $acces) {
+            throw new \DomainException('Un calendrier public ne montre que des événements publics : pour des événements réservés, choisissez l\'accès par lien secret.');
+        }
         $id ??= (string) Uuid::v7();
         $jeton = 'lien' === $acces ? ($this->base->fetchOne('select jeton from evenement.calendrier where id = :i', ['i' => $id]) ?: bin2hex(random_bytes(16))) : null;
         $this->base->transactional(function () use ($id, $slug, $titre, $definition, $acces, $jeton) {
@@ -83,8 +86,8 @@ final class Calendriers
         if (!is_array($d)) {
             throw new \DomainException('definition : un objet est attendu.');
         }
-        if ($inconnus = array_diff(array_keys($d), ['organisateurs', 'groupes', 'sousTypes', 'categories'])) {
-            throw new \DomainException('definition : critère inconnu « '.reset($inconnus).' » (organisateurs, groupes, sousTypes, categories).');
+        if ($inconnus = array_diff(array_keys($d), ['organisateurs', 'groupes', 'sousTypes', 'categories', 'niveau'])) {
+            throw new \DomainException('definition : critère inconnu « '.reset($inconnus).' » (organisateurs, groupes, sousTypes, categories, niveau).');
         }
         $uuids = fn (array $l, string $quoi) => array_values(array_unique(array_map(
             fn ($x) => is_string($x) && Uuid::isValid($x) ? $x : throw new \DomainException("definition : $quoi : identifiants attendus."), $l)));
@@ -109,6 +112,12 @@ final class Calendriers
                 throw new \DomainException('definition : sousTypes : club_moto, association ou autre.');
             }
             $r['sousTypes'] = $types;
+        }
+        if (!empty($d['niveau']) && 'public' !== $d['niveau']) {
+            if (!in_array($d['niveau'], Evenements::NIVEAUX, true)) {
+                throw new \DomainException('definition : niveau : '.implode(', ', Evenements::NIVEAUX).'.');
+            }
+            $r['niveau'] = $d['niveau'];
         }
         if (!empty($d['categories'])) {
             $codes = array_values(array_unique(array_map('strval', (array) $d['categories'])));

@@ -36,7 +36,11 @@ final class PublicController extends AbstractController
             return $this->json(['detail' => 'Calendrier inconnu.'], 404);
         }
         [$du, $au] = Periode::lire($requete);
-        $occurrences = $this->occurrences->entre($du, $au, (array) $c['definition']);
+        $definition = (array) $c['definition'];
+        if ('public' === $c['acces']) {
+            unset($definition['niveau']);  // un calendrier à adresse ouverte ne montre jamais de réservé
+        }
+        $occurrences = $this->occurrences->entre($du, $au, $definition);
 
         return $this->cache($this->json(['calendrier' => ['slug' => $c['slug'], 'titre' => $c['titre']],
             'occurrences' => array_map(fn ($o) => array_diff_key($o, ['ouvertJusqua' => 1, 'jourSerie' => 1]), $occurrences)]), 'public' === $c['acces']);

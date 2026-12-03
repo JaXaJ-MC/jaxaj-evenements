@@ -283,6 +283,24 @@ class ApiEvenementsTest extends WebTestCase
         self::assertNotContains('interne', array_column($this->public('/public/calendriers'), 'slug'));
         self::assertContains('chapitres', array_column($this->public('/public/calendriers'), 'slug'));
 
+        // Deux adresses pour le Béarn : l'une ouverte (publics seulement), l'autre secrète avec les réservés aussi.
+        self::assertSame(['Béarn public'], $titres('interne', 'annee=2027', '&jeton='.$secret['jeton']));
+        $complet = $calendrier('bearn-complet', ['organisateurs' => [['id' => $bearn]], 'niveau' => 'full_patch'], ['acces' => 'lien']);
+        self::assertResponseStatusCodeSame(201);
+        self::assertSame(['Béarn public', 'Béarn réservé'], $titres('bearn-complet', 'annee=2027', '&jeton='.$complet['jeton']));
+        $this->public('/public/calendriers/bearn-complet/occurrences?annee=2027&jeton=faux');
+        self::assertResponseStatusCodeSame(404);
+        // Un niveau intermédiaire ne dévoile pas ce qui est réservé plus haut.
+        $this->envoyer('PATCH', '/api/calendriers/'.$complet['id'], ['definition' => ['organisateurs' => [['id' => $bearn]], 'niveau' => 'support']]);
+        self::assertSame(['Béarn public'], $titres('bearn-complet', 'annee=2027', '&jeton='.$complet['jeton']));
+        // Un calendrier à adresse ouverte ne peut pas être réservé, ni le devenir en changeant d'accès.
+        $calendrier('ouvert-reserve', ['niveau' => 'full_patch']);
+        self::assertResponseStatusCodeSame(422);
+        $this->envoyer('PATCH', '/api/calendriers/'.$complet['id'], ['acces' => 'public', 'definition' => ['niveau' => 'full_patch']]);
+        self::assertResponseStatusCodeSame(422);
+        $calendrier('niveau-bidon', ['niveau' => 'secret'], ['acces' => 'lien']);
+        self::assertResponseStatusCodeSame(422);
+
         // Refusés : un critère inconnu, un slug mal formé, un doublon.
         $calendrier('bidon', ['couleur' => 'rouge']);
         self::assertResponseStatusCodeSame(422);

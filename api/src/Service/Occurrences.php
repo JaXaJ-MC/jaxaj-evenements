@@ -13,6 +13,8 @@ use Doctrine\DBAL\Connection;
  *   groupes        [uuid]                  l'un des organisateurs appartient au groupe à la date de l'occurrence
  *   sousTypes      [club_moto|association|autre]
  *   categories     [code]
+ *   niveau         full_patch…public       le niveau de la personne servie : on garde les événements ouverts jusqu'à ce
+ *                                          niveau ou plus large (absent : public, donc les événements publics seuls)
  *
  * Une occurrence déplacée est retrouvée même si sa date d'origine est hors de la période, tant que
  * l'écart reste de trois mois au plus.
@@ -25,12 +27,12 @@ final class Occurrences
 
     /**
      * @param array<string, mixed> $filtre
-     * @param bool $publicSeulement ne garde que les événements ouverts à tous (accès public)
+     * @param bool $publicSeulement garde les événements du niveau du filtre (public s'il n'en a pas) ; faux : tous
      * @return list<array<string, mixed>> triées par date
      */
     public function entre(\DateTimeImmutable $du, \DateTimeImmutable $au, array $filtre = [], bool $publicSeulement = true): array
     {
-        $evenements = $this->evenements($du, $au, $filtre['categories'] ?? [], $publicSeulement);
+        $evenements = $this->evenements($du, $au, $filtre['categories'] ?? [], $publicSeulement ? ($filtre['niveau'] ?? 'public') : null);
         if (!$evenements) {
             return [];
         }
@@ -76,7 +78,7 @@ final class Occurrences
     }
 
     /** Les événements qui peuvent avoir une occurrence dans la période, marge des déplacements comprise. */
-    private function evenements(\DateTimeImmutable $du, \DateTimeImmutable $au, array $categories, bool $public): array
+    private function evenements(\DateTimeImmutable $du, \DateTimeImmutable $au, array $categories, ?string $niveau): array
     {
         $de = $du->modify('-'.self::MARGE)->format('Y-m-d');
         $a = $au->modify('+'.self::MARGE)->format('Y-m-d');
@@ -84,9 +86,11 @@ final class Occurrences
             "select e.* from evenement.evenement e
              where ((e.regle is null and e.debut <= :a and e.fin >= :de)
                  or (e.regle is not null and (e.valide_du is null or e.valide_du <= :a) and (e.valide_au is null or e.valide_au >= :de)))
-               and (not cast(:public as boolean) or e.ouvert_jusqua = 'public')
+               and (cast(:niveau as text) is null
+                    or array_position(array['full_patch','observateur','suiveur','support','famille','public'], e.ouvert_jusqua)
+                       >= array_position(array['full_patch','observateur','suiveur','support','famille','public'], cast(:niveau as text)))
                and (cast(:categories as text[]) = '{}' or e.categorie = any (cast(:categories as text[])))",
-            ['a' => $a, 'de' => $de, 'public' => $public ? 'true' : 'false', 'categories' => '{'.implode(',', array_map(fn ($c) => '"'.addslashes($c).'"', $categories)).'}']);
+            ['a' => $a, 'de' => $de, 'niveau' => $niveau, 'categories' => '{'.implode(',', array_map(fn ($c) => '"'.addslashes($c).'"', $categories)).'}']);
 
         return array_column($lignes, null, 'id');
     }
